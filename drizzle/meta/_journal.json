@@ -1,0 +1,13 @@
+{
+  "version": "7",
+  "dialect": "mysql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "5",
+      "when": 1796548233559,
+      "tag": "0000_ambiguous_masque",
+      "breakpoints": true
+    }
+  ]
+}
