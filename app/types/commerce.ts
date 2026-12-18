@@ -22,6 +22,10 @@ export type PermissionCode = (typeof PERMISSION_CODES)[number];
 
 export type PaymentMethod = "CASH" | "CARD" | "TRANSFER" | "MOBILE";
 
+export type OrderChannel = "POS" | "ONLINE";
+
+export type OrderStatus = "COMPLETED" | "PENDING" | "PROCESSING" | "SHIPPED";
+
 export type InventoryMovementType = "IN" | "OUT" | "ADJUSTMENT" | "SALE";
 
 export interface AuthenticatedUser {
@@ -89,7 +93,11 @@ export interface SaleDTO {
   receiptNumber: string;
   cashierId: number;
   cashierName: string;
+  customerId: number | null;
   customerName: string;
+  orderChannel: OrderChannel;
+  orderStatus: OrderStatus;
+  shippingAddress: string | null;
   subtotal: number;
   discountPercent: number;
   discountAmount: number;
@@ -123,6 +131,17 @@ export interface UserDTO {
   createdAt: string;
 }
 
+export interface CustomerSummaryDTO {
+  id: number;
+  name: string;
+  email: string;
+  isActive: boolean;
+  ordersCount: number;
+  totalSpent: number;
+  lastOrderAt: string | null;
+  createdAt: string;
+}
+
 export interface DashboardMetrics {
   totalProducts: number;
   totalSales: number;
@@ -130,11 +149,25 @@ export interface DashboardMetrics {
   totalInventoryUnits: number;
   totalInventoryValue: number;
   lowStockCount: number;
+  inStockCount: number;
+  outOfStockCount: number;
   lowStockProducts: ProductDTO[];
   recentSales: SaleDTO[];
   dailySalesTrend: Array<{
     date: string;
     salesCount: number;
+    revenue: number;
+  }>;
+  monthlyRevenueTrend: Array<{
+    month: string;
+    salesCount: number;
+    revenue: number;
+  }>;
+  topSellingProducts: Array<{
+    productId: number;
+    name: string;
+    sku: string;
+    unitsSold: number;
     revenue: number;
   }>;
 }

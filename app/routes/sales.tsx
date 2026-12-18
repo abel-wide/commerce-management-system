@@ -35,15 +35,20 @@ import {
   TableRow,
 } from "~/components/ui/table";
 import { useToast } from "~/components/ui/toast";
+import { hasPermission } from "~/lib/permissions";
 import { formatCurrency, formatDateTime } from "~/lib/utils";
 import { createSaleSchema } from "~/schemas/sales.schema";
-import { requireAuthenticatedUser } from "~/services/auth.server";
+import { requireStaffUser } from "~/services/auth.server";
 import { getBusinessProfile } from "~/services/commerce.server";
 import { toSafeErrorMessage } from "~/services/errors.server";
 import { listProducts } from "~/services/product.server";
-import { hasPermission } from "~/lib/permissions";
 import { requirePermission } from "~/services/rbac.server";
-import { createSale, listSales } from "~/services/sales.server";
+import {
+  createSale,
+  listSales,
+  updateOrderStatus,
+} from "~/services/sales.server";
+import type { OrderStatus } from "~/types/commerce";
 
 interface CartLine {
   productId: number;
@@ -55,19 +60,20 @@ interface CartLine {
 }
 
 export async function loader({ request }: Route.LoaderArgs) {
-  const user = await requireAuthenticatedUser(request);
+  const user = await requireStaffUser(request);
   requirePermission(user, "sales:read");
   const business = getBusinessProfile();
 
   const url = new URL(request.url);
   const search = url.searchParams.get("q") ?? "";
   const paymentMethod = url.searchParams.get("paymentMethod") ?? "";
+  const orderChannel = url.searchParams.get("orderChannel") ?? "";
   const startDate = url.searchParams.get("startDate") ?? "";
   const endDate = url.searchParams.get("endDate") ?? "";
 
   const [products, salesHistory] = await Promise.all([
     listProducts(),
-    listSales({ search, paymentMethod, startDate, endDate }),
+    listSales({ search, paymentMethod, orderChannel, startDate, endDate }),
   ]);
 
   return {
@@ -75,17 +81,41 @@ export async function loader({ request }: Route.LoaderArgs) {
     businessName: business.name,
     products,
     salesHistory,
-    filters: { search, paymentMethod, startDate, endDate },
+    filters: { search, paymentMethod, orderChannel, startDate, endDate },
   };
 }
 
 export async function action({ request }: Route.ActionArgs) {
-  const user = await requireAuthenticatedUser(request);
+  const user = await requireStaffUser(request);
+  const formData = await request.formData();
+  const intent = String(formData.get("intent") ?? "createSale");
+
+  if (intent === "updateOrderStatus") {
+    requirePermission(user, "sales:create");
+    const saleId = Number(formData.get("saleId"));
+    const status = String(formData.get("orderStatus") ?? "");
+    if (
+      !Number.isInteger(saleId) ||
+      saleId <= 0 ||
+      !["PENDING", "PROCESSING", "SHIPPED", "COMPLETED"].includes(status)
+    ) {
+      return { ok: false, message: "Invalid order status update.", saleId: null };
+    }
+    try {
+      await updateOrderStatus(saleId, status as OrderStatus);
+      return {
+        ok: true,
+        message: `Order status updated to ${status}.`,
+        saleId: null,
+      };
+    } catch (error) {
+      return { ok: false, message: toSafeErrorMessage(error), saleId: null };
+    }
+  }
+
   requirePermission(user, "sales:create");
 
-  const formData = await request.formData();
   const itemsRaw = String(formData.get("itemsJson") ?? "[]");
-
   let parsedItems: unknown;
   try {
     parsedItems = JSON.parse(itemsRaw);
@@ -143,10 +173,10 @@ export default function SalesPage({ loaderData }: Route.ComponentProps) {
     if (!actionData) return;
     notify({
       type: actionData.ok ? "success" : "error",
-      title: actionData.ok ? "Sale Recorded" : "Sale Error",
+      title: actionData.ok ? "Success" : "Action Error",
       description: actionData.message,
     });
-    if (actionData.ok) {
+    if (actionData.ok && actionData.saleId) {
       setCart([]);
       setDiscountPercent(0);
     }
@@ -208,8 +238,12 @@ export default function SalesPage({ loaderData }: Route.ComponentProps) {
   const effectiveDiscount = canDiscount
     ? Math.max(0, Math.min(100, discountPercent))
     : 0;
-  const discountAmount = Math.round(subtotal * (effectiveDiscount / 100) * 100) / 100;
-  const totalAmount = Math.max(0, Math.round((subtotal - discountAmount) * 100) / 100);
+  const discountAmount =
+    Math.round(subtotal * (effectiveDiscount / 100) * 100) / 100;
+  const totalAmount = Math.max(
+    0,
+    Math.round((subtotal - discountAmount) * 100) / 100
+  );
 
   return (
     <AppLayout user={user} businessName={businessName}>
@@ -217,15 +251,15 @@ export default function SalesPage({ loaderData }: Route.ComponentProps) {
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-2xl font-bold tracking-tight">
-              Sales Management & POS
+              Orders &amp; POS Sales Management
             </h1>
             <p className="text-sm text-muted-foreground">
-              Process transactions with automatic stock deduction and receipt generation.
+              Process in-store POS checkouts, manage online customer orders, and print receipts.
             </p>
           </div>
           {actionData?.ok && actionData.saleId ? (
             <Button asChild size="sm">
-              <Link to={`/sales/${actionData.saleId}`}>
+              <Link to={`/admin/sales/${actionData.saleId}`}>
                 <Receipt className="h-4 w-4" />
                 View Latest Receipt
               </Link>
@@ -233,13 +267,13 @@ export default function SalesPage({ loaderData }: Route.ComponentProps) {
           ) : null}
         </div>
 
-        {/* New Sale POS Card */}
+        {/* New POS Sale Card */}
         {canCreate ? (
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <ShoppingCart className="h-5 w-5 text-primary" />
-                Create New Sale
+                Create New POS Sale
               </CardTitle>
               <CardDescription>
                 Select in-stock products; prices and stock availability are verified transactionally on the server.
@@ -258,8 +292,8 @@ export default function SalesPage({ loaderData }: Route.ComponentProps) {
                     availableProducts.map((product) => (
                       <option key={product.id} value={product.id}>
                         {product.name} ({product.sku}) —{" "}
-                        {formatCurrency(product.sellingPrice)} [{product.quantity}{" "}
-                        in stock]
+                        {formatCurrency(product.sellingPrice)} [
+                        {product.quantity} in stock]
                       </option>
                     ))
                   )}
@@ -332,7 +366,11 @@ export default function SalesPage({ loaderData }: Route.ComponentProps) {
                 </div>
               )}
 
-              <Form method="post" className="grid gap-4 border-t pt-4 md:grid-cols-4">
+              <Form
+                method="post"
+                className="grid gap-4 border-t pt-4 md:grid-cols-4"
+              >
+                <input type="hidden" name="intent" value="createSale" />
                 <input
                   type="hidden"
                   name="itemsJson"
@@ -382,7 +420,9 @@ export default function SalesPage({ loaderData }: Route.ComponentProps) {
                     step="0.5"
                     readOnly={!canDiscount}
                     value={effectiveDiscount}
-                    onChange={(e) => setDiscountPercent(Number(e.target.value) || 0)}
+                    onChange={(e) =>
+                      setDiscountPercent(Number(e.target.value) || 0)
+                    }
                   />
                 </div>
 
@@ -425,25 +465,34 @@ export default function SalesPage({ loaderData }: Route.ComponentProps) {
           </Card>
         ) : null}
 
-        {/* Sales History & Filter */}
+        {/* Sales & Orders History */}
         <Card>
           <CardHeader>
-            <CardTitle>Sales History</CardTitle>
+            <CardTitle>Orders &amp; Sales History</CardTitle>
             <CardDescription>
-              Search by receipt number, customer name, payment method, or date range.
+              Filter across POS transactions and Online Storefront orders.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <Form method="get" className="grid gap-3 md:grid-cols-5">
+            <Form method="get" className="grid gap-3 md:grid-cols-6">
               <div className="relative md:col-span-2">
                 <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
                 <Input
                   name="q"
                   defaultValue={filters.search}
-                  placeholder="Receipt # or customer name..."
+                  placeholder="Receipt # or customer..."
                   className="pl-9"
                 />
               </div>
+              <select
+                name="orderChannel"
+                defaultValue={filters.orderChannel}
+                className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+              >
+                <option value="">All Channels</option>
+                <option value="ONLINE">Online Store</option>
+                <option value="POS">POS Register</option>
+              </select>
               <select
                 name="paymentMethod"
                 defaultValue={filters.paymentMethod}
@@ -470,6 +519,7 @@ export default function SalesPage({ loaderData }: Route.ComponentProps) {
                   Filter
                 </Button>
                 {(filters.search ||
+                  filters.orderChannel ||
                   filters.paymentMethod ||
                   filters.startDate ||
                   filters.endDate) ? (
@@ -486,17 +536,17 @@ export default function SalesPage({ loaderData }: Route.ComponentProps) {
 
             {salesHistory.length === 0 ? (
               <div className="rounded-lg border border-dashed py-10 text-center text-sm text-muted-foreground">
-                No sales records match your filter.
+                No sales or orders match your filter.
               </div>
             ) : (
               <Table>
                 <TableHeader>
                   <TableRow>
                     <TableHead>Receipt #</TableHead>
+                    <TableHead>Channel</TableHead>
                     <TableHead>Customer</TableHead>
-                    <TableHead>Cashier</TableHead>
+                    <TableHead>Status</TableHead>
                     <TableHead>Payment</TableHead>
-                    <TableHead>Discount</TableHead>
                     <TableHead>Total</TableHead>
                     <TableHead>Date</TableHead>
                     <TableHead className="text-right">Receipt</TableHead>
@@ -508,15 +558,52 @@ export default function SalesPage({ loaderData }: Route.ComponentProps) {
                       <TableCell className="font-mono text-xs font-semibold">
                         {sale.receiptNumber}
                       </TableCell>
-                      <TableCell>{sale.customerName}</TableCell>
-                      <TableCell>{sale.cashierName}</TableCell>
                       <TableCell>
-                        <Badge variant="outline">{sale.paymentMethod}</Badge>
+                        <Badge
+                          variant={
+                            sale.orderChannel === "ONLINE"
+                              ? "default"
+                              : "secondary"
+                          }
+                        >
+                          {sale.orderChannel}
+                        </Badge>
                       </TableCell>
                       <TableCell>
-                        {sale.discountAmount > 0
-                          ? `-${formatCurrency(sale.discountAmount)} (${sale.discountPercent}%)`
-                          : "—"}
+                        <p className="font-medium">{sale.customerName}</p>
+                        {sale.shippingAddress ? (
+                          <p className="max-w-[180px] truncate text-xs text-muted-foreground">
+                            {sale.shippingAddress}
+                          </p>
+                        ) : null}
+                      </TableCell>
+                      <TableCell>
+                        {canCreate ? (
+                          <Form method="post" className="flex items-center gap-1.5">
+                            <input
+                              type="hidden"
+                              name="intent"
+                              value="updateOrderStatus"
+                            />
+                            <input type="hidden" name="saleId" value={sale.id} />
+                            <select
+                              name="orderStatus"
+                              defaultValue={sale.orderStatus}
+                              onChange={(e) => e.currentTarget.form?.requestSubmit()}
+                              className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+                            >
+                              <option value="PENDING">PENDING</option>
+                              <option value="PROCESSING">PROCESSING</option>
+                              <option value="SHIPPED">SHIPPED</option>
+                              <option value="COMPLETED">COMPLETED</option>
+                            </select>
+                          </Form>
+                        ) : (
+                          <Badge variant="outline">{sale.orderStatus}</Badge>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant="outline">{sale.paymentMethod}</Badge>
                       </TableCell>
                       <TableCell className="font-semibold">
                         {formatCurrency(sale.totalAmount)}
@@ -526,7 +613,7 @@ export default function SalesPage({ loaderData }: Route.ComponentProps) {
                       </TableCell>
                       <TableCell className="text-right">
                         <Button asChild variant="outline" size="sm">
-                          <Link to={`/sales/${sale.id}`}>
+                          <Link to={`/admin/sales/${sale.id}`}>
                             <Receipt className="h-3.5 w-3.5" />
                             View
                           </Link>

@@ -23,3 +23,13 @@ export function hasAnyPermission(
 ): boolean {
   return required.some((perm) => hasPermission(user, perm));
 }
+
+/**
+ * Returns true if the user holds an administrative or operational staff role
+ * (i.e. any role with dashboard/admin portal access).
+ */
+export function isStaffUser(
+  user: Pick<AuthenticatedUser, "permissions" | "roles">
+): boolean {
+  return hasPermission(user, "dashboard:view");
+}

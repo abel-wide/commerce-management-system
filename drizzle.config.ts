@@ -11,5 +11,9 @@ export default defineConfig({
     user: process.env.DB_USER ?? "root",
     password: process.env.DB_PASSWORD ?? "",
     database: process.env.DB_NAME ?? "commerce_db",
+    ssl:
+      process.env.DB_SSL !== "false"
+        ? { rejectUnauthorized: false }
+        : undefined,
   },
 });

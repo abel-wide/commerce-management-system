@@ -17,11 +17,11 @@ import {
   CardHeader,
   CardTitle,
 } from "~/components/ui/card";
-import { requireAuthenticatedUser } from "~/services/auth.server";
+import { requireStaffUser } from "~/services/auth.server";
 import { getBusinessProfile } from "~/services/commerce.server";
 
 export async function loader({ request }: Route.LoaderArgs) {
-  const user = await requireAuthenticatedUser(request);
+  const user = await requireStaffUser(request);
   const business = getBusinessProfile();
   return { user, business };
 }

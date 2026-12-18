@@ -7,8 +7,9 @@ import {
   ScrollRestoration,
 } from "react-router";
 import type { Route } from "./+types/root";
-import { ToastProvider } from "~/components/ui/toast";
+import { CartProvider } from "~/components/store/CartContext";
 import { Button } from "~/components/ui/button";
+import { ToastProvider } from "~/components/ui/toast";
 import "./app.css";
 
 export const links: Route.LinksFunction = () => [
@@ -20,7 +21,7 @@ export const links: Route.LinksFunction = () => [
   },
   {
     rel: "stylesheet",
-    href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap",
+    href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap",
   },
 ];
 
@@ -46,7 +47,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body>
-        <ToastProvider>{children}</ToastProvider>
+        <ToastProvider>
+          <CartProvider>{children}</CartProvider>
+        </ToastProvider>
         <ScrollRestoration />
         <Scripts />
       </body>
@@ -82,7 +85,7 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
         <p className="mt-2 text-sm text-muted-foreground">{details}</p>
         <div className="mt-6 flex justify-center gap-3">
           <Button asChild>
-            <a href="/">Back to Dashboard</a>
+            <a href="/">Back to Storefront</a>
           </Button>
         </div>
       </div>

@@ -14,13 +14,13 @@ import {
   TableRow,
 } from "~/components/ui/table";
 import { formatCurrency, formatDateTime } from "~/lib/utils";
-import { requireAuthenticatedUser } from "~/services/auth.server";
+import { requireStaffUser } from "~/services/auth.server";
 import { getBusinessProfile } from "~/services/commerce.server";
 import { requirePermission } from "~/services/rbac.server";
 import { getSaleById } from "~/services/sales.server";
 
 export async function loader({ request, params }: Route.LoaderArgs) {
-  const user = await requireAuthenticatedUser(request);
+  const user = await requireStaffUser(request);
   requirePermission(user, "sales:read");
   const business = getBusinessProfile();
 
@@ -41,9 +41,9 @@ export default function SaleReceiptPage({ loaderData }: Route.ComponentProps) {
       <div className="mx-auto max-w-3xl space-y-6">
         <div className="no-print flex items-center justify-between">
           <Button asChild variant="outline" size="sm">
-            <Link to="/sales">
+            <Link to="/admin/sales">
               <ArrowLeft className="h-4 w-4" />
-              Back to Sales
+              Back to Orders &amp; POS
             </Link>
           </Button>
           <Button type="button" onClick={() => window.print()}>

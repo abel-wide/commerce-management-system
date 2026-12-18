@@ -2,8 +2,16 @@ import { and, desc, eq, gte, like, lte, or } from "drizzle-orm";
 import { getDb, type AppDatabase } from "~/db/index.server";
 import { inventoryMovements, products, saleItems, sales, users } from "~/db/schema";
 import { toMoneyNumber } from "~/lib/utils";
-import type { CreateSaleInput } from "~/schemas/sales.schema";
-import type { AuthenticatedUser, SaleDTO, SaleItemDTO } from "~/types/commerce";
+import type {
+  CreateSaleInput,
+  CustomerCheckoutInput,
+} from "~/schemas/sales.schema";
+import type {
+  AuthenticatedUser,
+  OrderStatus,
+  SaleDTO,
+  SaleItemDTO,
+} from "~/types/commerce";
 import { AppError, NotFoundError } from "./errors.server";
 import { assertPermission } from "./rbac.server";
 
@@ -25,6 +33,7 @@ export interface ComputedSaleTotals {
 export interface SalesFilterOptions {
   search?: string;
   paymentMethod?: string;
+  orderChannel?: string;
   startDate?: string;
   endDate?: string;
 }
@@ -83,35 +92,27 @@ export function normalizeSaleItems(
   }));
 }
 
-/**
- * Processes a new sale inside an atomic MySQL transaction:
- * - Enforces sales:create and (when discount > 0) sales:discount permissions
- * - Reads authoritative unit prices and stock from MySQL
- * - Prevents overselling (insufficient stock throws AppError & rolls back)
- * - Decrements product quantities and logs inventory_movements
- */
-export async function createSale(
-  input: CreateSaleInput,
-  actor: AuthenticatedUser,
-  database?: AppDatabase
-): Promise<SaleDTO> {
-  assertPermission(actor, "sales:create");
-  if (input.discountPercent > 0) {
-    assertPermission(
-      actor,
-      "sales:discount",
-      "You are not permitted to apply discounts to sales."
-    );
-  }
-
-  const normalizedItems = normalizeSaleItems(input.items);
+async function executeSaleTransaction(
+  params: {
+    actorUserId: number;
+    customerId: number | null;
+    customerName: string;
+    orderChannel: "POS" | "ONLINE";
+    orderStatus: OrderStatus;
+    shippingAddress: string | null;
+    discountPercent: number;
+    paymentMethod: "CASH" | "CARD" | "TRANSFER" | "MOBILE";
+    notes: string | null;
+    items: Array<{ productId: number; quantity: number }>;
+  },
+  db: AppDatabase
+): Promise<number> {
+  const normalizedItems = normalizeSaleItems(params.items);
   if (normalizedItems.length === 0) {
-    throw new AppError("Cannot create a sale with no items.", 400);
+    throw new AppError("Cannot create an order with no items.", 400);
   }
 
-  const db = database ?? getDb();
-
-  const createdSaleId = await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     const computedLines: Array<
       ComputedSaleLine & { previousQuantity: number; newQuantity: number }
     > = [];
@@ -150,21 +151,25 @@ export async function createSale(
 
     const totals = calculateSaleTotals(
       computedLines.map((line) => line.lineTotal),
-      input.discountPercent
+      params.discountPercent
     );
 
     const receiptNumber = generateReceiptNumber();
 
     const [saleInsert] = await tx.insert(sales).values({
       receiptNumber,
-      cashierId: actor.id,
-      customerName: input.customerName.trim() || "Walk-in Customer",
+      cashierId: params.actorUserId,
+      customerId: params.customerId,
+      customerName: params.customerName.trim() || "Walk-in Customer",
+      orderChannel: params.orderChannel,
+      orderStatus: params.orderStatus,
+      shippingAddress: params.shippingAddress,
       subtotal: totals.subtotal.toFixed(2),
       discountPercent: totals.discountPercent.toFixed(2),
       discountAmount: totals.discountAmount.toFixed(2),
       totalAmount: totals.totalAmount.toFixed(2),
-      paymentMethod: input.paymentMethod,
-      notes: input.notes?.trim() || null,
+      paymentMethod: params.paymentMethod,
+      notes: params.notes,
     });
 
     const saleId = Number(saleInsert.insertId);
@@ -186,24 +191,146 @@ export async function createSale(
 
       await tx.insert(inventoryMovements).values({
         productId: line.productId,
-        userId: actor.id,
+        userId: params.actorUserId,
         saleId,
         movementType: "SALE",
         quantityChange: -line.quantity,
         previousQuantity: line.previousQuantity,
         newQuantity: line.newQuantity,
-        reason: `Sale receipt ${receiptNumber}`,
+        reason:
+          params.orderChannel === "ONLINE"
+            ? `Online order ${receiptNumber}`
+            : `Sale receipt ${receiptNumber}`,
       });
     }
 
     return saleId;
   });
+}
+
+/**
+ * Processes a POS sale inside an atomic MySQL transaction with RBAC enforcement.
+ */
+export async function createSale(
+  input: CreateSaleInput,
+  actor: AuthenticatedUser,
+  database?: AppDatabase
+): Promise<SaleDTO> {
+  assertPermission(actor, "sales:create");
+  if (input.discountPercent > 0) {
+    assertPermission(
+      actor,
+      "sales:discount",
+      "You are not permitted to apply discounts to sales."
+    );
+  }
+
+  const db = database ?? getDb();
+  const createdSaleId = await executeSaleTransaction(
+    {
+      actorUserId: actor.id,
+      customerId: null,
+      customerName: input.customerName,
+      orderChannel: "POS",
+      orderStatus: "COMPLETED",
+      shippingAddress: null,
+      discountPercent: input.discountPercent,
+      paymentMethod: input.paymentMethod,
+      notes: input.notes?.trim() || null,
+      items: input.items,
+    },
+    db
+  );
 
   return getSaleById(createdSaleId, db);
 }
 
 /**
- * Lists sales history with optional search, payment method, and date range filtering.
+ * Places an online storefront customer order inside an atomic MySQL transaction.
+ */
+export async function createCustomerOrder(
+  input: CustomerCheckoutInput,
+  actor: AuthenticatedUser,
+  database?: AppDatabase
+): Promise<SaleDTO> {
+  const db = database ?? getDb();
+  const createdSaleId = await executeSaleTransaction(
+    {
+      actorUserId: actor.id,
+      customerId: actor.id,
+      customerName: input.customerName,
+      orderChannel: "ONLINE",
+      orderStatus: "PROCESSING",
+      shippingAddress: input.shippingAddress.trim(),
+      discountPercent: 0,
+      paymentMethod: input.paymentMethod,
+      notes: input.notes?.trim() || null,
+      items: input.items,
+    },
+    db
+  );
+
+  return getSaleById(createdSaleId, db);
+}
+
+/**
+ * Updates order fulfillment status (Admin Order Management).
+ */
+export async function updateOrderStatus(
+  saleId: number,
+  status: OrderStatus,
+  database?: AppDatabase
+): Promise<void> {
+  const db = database ?? getDb();
+  const existing = await db.query.sales.findFirst({
+    where: eq(sales.id, saleId),
+  });
+  if (!existing) {
+    throw new NotFoundError(`Order #${saleId} was not found.`);
+  }
+  await db.update(sales).set({ orderStatus: status }).where(eq(sales.id, saleId));
+}
+
+function mapSaleRow(row: {
+  id: number;
+  receiptNumber: string;
+  cashierId: number;
+  cashierName: string;
+  customerId: number | null;
+  customerName: string;
+  orderChannel: "POS" | "ONLINE";
+  orderStatus: OrderStatus;
+  shippingAddress: string | null;
+  subtotal: string;
+  discountPercent: string;
+  discountAmount: string;
+  totalAmount: string;
+  paymentMethod: "CASH" | "CARD" | "TRANSFER" | "MOBILE";
+  notes: string | null;
+  createdAt: Date;
+}): SaleDTO {
+  return {
+    id: row.id,
+    receiptNumber: row.receiptNumber,
+    cashierId: row.cashierId,
+    cashierName: row.cashierName,
+    customerId: row.customerId ?? null,
+    customerName: row.customerName,
+    orderChannel: row.orderChannel,
+    orderStatus: row.orderStatus,
+    shippingAddress: row.shippingAddress ?? null,
+    subtotal: toMoneyNumber(row.subtotal),
+    discountPercent: toMoneyNumber(row.discountPercent),
+    discountAmount: toMoneyNumber(row.discountAmount),
+    totalAmount: toMoneyNumber(row.totalAmount),
+    paymentMethod: row.paymentMethod,
+    notes: row.notes ?? null,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+/**
+ * Lists sales and orders with optional search, channel, payment method, and date range filtering.
  */
 export async function listSales(
   filters: SalesFilterOptions = {},
@@ -231,6 +358,15 @@ export async function listSales(
     );
   }
 
+  if (
+    filters.orderChannel &&
+    ["POS", "ONLINE"].includes(filters.orderChannel)
+  ) {
+    conditions.push(
+      eq(sales.orderChannel, filters.orderChannel as "POS" | "ONLINE")
+    );
+  }
+
   if (filters.startDate) {
     const start = new Date(filters.startDate);
     if (!Number.isNaN(start.getTime())) {
@@ -252,7 +388,11 @@ export async function listSales(
       receiptNumber: sales.receiptNumber,
       cashierId: sales.cashierId,
       cashierName: users.name,
+      customerId: sales.customerId,
       customerName: sales.customerName,
+      orderChannel: sales.orderChannel,
+      orderStatus: sales.orderStatus,
+      shippingAddress: sales.shippingAddress,
       subtotal: sales.subtotal,
       discountPercent: sales.discountPercent,
       discountAmount: sales.discountAmount,
@@ -267,24 +407,47 @@ export async function listSales(
     .orderBy(desc(sales.createdAt), desc(sales.id))
     .limit(150);
 
-  return rows.map((row) => ({
-    id: row.id,
-    receiptNumber: row.receiptNumber,
-    cashierId: row.cashierId,
-    cashierName: row.cashierName,
-    customerName: row.customerName,
-    subtotal: toMoneyNumber(row.subtotal),
-    discountPercent: toMoneyNumber(row.discountPercent),
-    discountAmount: toMoneyNumber(row.discountAmount),
-    totalAmount: toMoneyNumber(row.totalAmount),
-    paymentMethod: row.paymentMethod,
-    notes: row.notes ?? null,
-    createdAt: row.createdAt.toISOString(),
-  }));
+  return rows.map(mapSaleRow);
 }
 
 /**
- * Retrieves a complete sale receipt including all line items.
+ * Lists all online orders placed by a specific customer account.
+ */
+export async function listCustomerOrders(
+  customerId: number,
+  database?: AppDatabase
+): Promise<SaleDTO[]> {
+  const db = database ?? getDb();
+  const rows = await db
+    .select({
+      id: sales.id,
+      receiptNumber: sales.receiptNumber,
+      cashierId: sales.cashierId,
+      cashierName: users.name,
+      customerId: sales.customerId,
+      customerName: sales.customerName,
+      orderChannel: sales.orderChannel,
+      orderStatus: sales.orderStatus,
+      shippingAddress: sales.shippingAddress,
+      subtotal: sales.subtotal,
+      discountPercent: sales.discountPercent,
+      discountAmount: sales.discountAmount,
+      totalAmount: sales.totalAmount,
+      paymentMethod: sales.paymentMethod,
+      notes: sales.notes,
+      createdAt: sales.createdAt,
+    })
+    .from(sales)
+    .innerJoin(users, eq(sales.cashierId, users.id))
+    .where(eq(sales.customerId, customerId))
+    .orderBy(desc(sales.createdAt), desc(sales.id))
+    .limit(100);
+
+  return rows.map(mapSaleRow);
+}
+
+/**
+ * Retrieves a complete sale or order receipt including all line items.
  */
 export async function getSaleById(
   saleId: number,
@@ -298,7 +461,11 @@ export async function getSaleById(
       receiptNumber: sales.receiptNumber,
       cashierId: sales.cashierId,
       cashierName: users.name,
+      customerId: sales.customerId,
       customerName: sales.customerName,
+      orderChannel: sales.orderChannel,
+      orderStatus: sales.orderStatus,
+      shippingAddress: sales.shippingAddress,
       subtotal: sales.subtotal,
       discountPercent: sales.discountPercent,
       discountAmount: sales.discountAmount,
@@ -314,7 +481,7 @@ export async function getSaleById(
 
   const sale = saleRows[0];
   if (!sale) {
-    throw new NotFoundError(`Sale receipt #${saleId} was not found.`);
+    throw new NotFoundError(`Order / receipt #${saleId} was not found.`);
   }
 
   const itemRows = await db
@@ -333,18 +500,7 @@ export async function getSaleById(
   }));
 
   return {
-    id: sale.id,
-    receiptNumber: sale.receiptNumber,
-    cashierId: sale.cashierId,
-    cashierName: sale.cashierName,
-    customerName: sale.customerName,
-    subtotal: toMoneyNumber(sale.subtotal),
-    discountPercent: toMoneyNumber(sale.discountPercent),
-    discountAmount: toMoneyNumber(sale.discountAmount),
-    totalAmount: toMoneyNumber(sale.totalAmount),
-    paymentMethod: sale.paymentMethod,
-    notes: sale.notes ?? null,
-    createdAt: sale.createdAt.toISOString(),
+    ...mapSaleRow(sale),
     items,
   };
 }

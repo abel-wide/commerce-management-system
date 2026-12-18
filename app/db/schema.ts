@@ -15,7 +15,7 @@ import {
 
 /**
  * 1. Users Table
- * Stores system operators and administrators with bcrypt password hashes.
+ * Stores administrators, staff, and registered storefront customers with bcrypt password hashes.
  */
 export const users = mysqlTable(
   "users",
@@ -143,7 +143,7 @@ export const products = mysqlTable(
 );
 
 /**
- * 8. Sales Table
+ * 8. Sales & Online Orders Table
  */
 export const sales = mysqlTable(
   "sales",
@@ -153,9 +153,24 @@ export const sales = mysqlTable(
     cashierId: int("cashier_id")
       .notNull()
       .references(() => users.id, { onDelete: "restrict" }),
+    customerId: int("customer_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
     customerName: varchar("customer_name", { length: 120 })
       .notNull()
       .default("Walk-in Customer"),
+    orderChannel: mysqlEnum("order_channel", ["POS", "ONLINE"])
+      .notNull()
+      .default("POS"),
+    orderStatus: mysqlEnum("order_status", [
+      "COMPLETED",
+      "PENDING",
+      "PROCESSING",
+      "SHIPPED",
+    ])
+      .notNull()
+      .default("COMPLETED"),
+    shippingAddress: varchar("shipping_address", { length: 255 }),
     subtotal: decimal("subtotal", { precision: 12, scale: 2 }).notNull(),
     discountPercent: decimal("discount_percent", { precision: 5, scale: 2 })
       .notNull()
@@ -178,6 +193,7 @@ export const sales = mysqlTable(
   (table) => [
     uniqueIndex("uq_sales_receipt_number").on(table.receiptNumber),
     index("idx_sales_cashier").on(table.cashierId),
+    index("idx_sales_customer").on(table.customerId),
     index("idx_sales_created_at").on(table.createdAt),
   ]
 );

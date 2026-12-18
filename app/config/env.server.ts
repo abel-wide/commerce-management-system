@@ -15,6 +15,10 @@ const envSchema = z.object({
   DB_USER: z.string().min(1).default("root"),
   DB_PASSWORD: z.string().default(""),
   DB_NAME: z.string().min(1).default("commerce_db"),
+  DB_SSL: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((v) => v === "true"),
   COMMERCE_NAME: z.string().default("Apex Commerce Enterprises"),
   COMMERCE_DESCRIPTION: z
     .string()

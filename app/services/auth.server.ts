@@ -3,8 +3,10 @@ import { eq } from "drizzle-orm";
 import { redirect } from "react-router";
 import { getDb, type AppDatabase } from "~/db/index.server";
 import { permissions, rolePermissions, roles, userRoles, users } from "~/db/schema";
+import { isStaffUser } from "~/lib/permissions";
+import type { RegisterCustomerInput } from "~/schemas/auth.schema";
 import { PERMISSION_CODES, type AuthenticatedUser, type PermissionCode } from "~/types/commerce";
-import { AuthenticationError } from "./errors.server";
+import { AuthenticationError, ConflictError } from "./errors.server";
 import { getSessionUserId } from "./session.server";
 
 const BCRYPT_ROUNDS = 12;
@@ -118,6 +120,61 @@ export async function authenticateCredentials(
 }
 
 /**
+ * Registers a new storefront customer account with bcrypt hashing and CUSTOMER role.
+ */
+export async function registerCustomerAccount(
+  input: Pick<RegisterCustomerInput, "name" | "email" | "password">,
+  database?: AppDatabase
+): Promise<AuthenticatedUser> {
+  const db = database ?? getDb();
+  const normalizedEmail = input.email.trim().toLowerCase();
+
+  const existing = await db.query.users.findFirst({
+    where: eq(users.email, normalizedEmail),
+  });
+  if (existing) {
+    throw new ConflictError(`An account with "${normalizedEmail}" already exists.`);
+  }
+
+  let customerRole = await db.query.roles.findFirst({
+    where: eq(roles.name, "CUSTOMER"),
+  });
+  if (!customerRole) {
+    await db.insert(roles).values({
+      name: "CUSTOMER",
+      description: "Storefront shopper account",
+    });
+    customerRole = await db.query.roles.findFirst({
+      where: eq(roles.name, "CUSTOMER"),
+    });
+  }
+
+  const passwordHash = await hashPassword(input.password);
+  const createdId = await db.transaction(async (tx) => {
+    const [result] = await tx.insert(users).values({
+      name: input.name.trim(),
+      email: normalizedEmail,
+      passwordHash,
+      isActive: true,
+    });
+    const userId = Number(result.insertId);
+    if (customerRole) {
+      await tx.insert(userRoles).values({
+        userId,
+        roleId: customerRole.id,
+      });
+    }
+    return userId;
+  });
+
+  const authUser = await loadAuthenticatedUser(createdId, db);
+  if (!authUser) {
+    throw new AuthenticationError("Failed to initialize customer session.");
+  }
+  return authUser;
+}
+
+/**
  * Returns the authenticated user for the current request, or null if unauthenticated.
  */
 export async function getOptionalUser(
@@ -141,6 +198,20 @@ export async function requireAuthenticatedUser(
     const url = new URL(request.url);
     const redirectTo = encodeURIComponent(url.pathname + url.search);
     throw redirect(`/login?redirectTo=${redirectTo}`);
+  }
+  return user;
+}
+
+/**
+ * Ensures the request belongs to an authenticated staff/admin user;
+ * redirects storefront customers back to / instead of exposing admin routes.
+ */
+export async function requireStaffUser(
+  request: Request
+): Promise<AuthenticatedUser> {
+  const user = await requireAuthenticatedUser(request);
+  if (!isStaffUser(user)) {
+    throw redirect("/");
   }
   return user;
 }

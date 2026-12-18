@@ -1,17 +1,9 @@
 import * as React from "react";
-import { Form, redirect, useActionData, useNavigation } from "react-router";
+import { Form, Link, redirect, useActionData, useNavigation } from "react-router";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
-import { AlertCircle, Lock, Mail, Store } from "lucide-react";
+import { AlertCircle, ArrowLeft, Lock, Mail, Store } from "lucide-react";
 import type { Route } from "./+types/login";
-import { loginSchema, type LoginInput } from "~/schemas/auth.schema";
-import {
-  authenticateCredentials,
-  getOptionalUser,
-} from "~/services/auth.server";
-import { getBusinessProfile } from "~/services/commerce.server";
-import { toSafeErrorMessage } from "~/services/errors.server";
-import { createUserSession } from "~/services/session.server";
 import { Button } from "~/components/ui/button";
 import {
   Card,
@@ -22,17 +14,26 @@ import {
 } from "~/components/ui/card";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
+import { isStaffUser } from "~/lib/permissions";
+import { loginSchema, type LoginInput } from "~/schemas/auth.schema";
+import {
+  authenticateCredentials,
+  getOptionalUser,
+} from "~/services/auth.server";
+import { getBusinessProfile } from "~/services/commerce.server";
+import { toSafeErrorMessage } from "~/services/errors.server";
+import { createUserSession } from "~/services/session.server";
 
 export async function loader({ request }: Route.LoaderArgs) {
   const user = await getOptionalUser(request);
   if (user) {
-    throw redirect("/");
+    throw redirect(isStaffUser(user) ? "/admin" : "/");
   }
   const business = getBusinessProfile();
   const url = new URL(request.url);
   return {
     businessName: business.name,
-    redirectTo: url.searchParams.get("redirectTo") ?? "/",
+    redirectTo: url.searchParams.get("redirectTo") ?? "",
   };
 }
 
@@ -40,8 +41,7 @@ export async function action({ request }: Route.ActionArgs) {
   const formData = await request.formData();
   const rawEmail = String(formData.get("email") ?? "");
   const rawPassword = String(formData.get("password") ?? "");
-  const redirectToRaw = String(formData.get("redirectTo") ?? "/");
-  const safeRedirectTo = redirectToRaw.startsWith("/") ? redirectToRaw : "/";
+  const redirectToRaw = String(formData.get("redirectTo") ?? "");
 
   const parsed = loginSchema.safeParse({
     email: rawEmail,
@@ -59,6 +59,10 @@ export async function action({ request }: Route.ActionArgs) {
       parsed.data.email,
       parsed.data.password
     );
+    const defaultDestination = isStaffUser(user) ? "/admin" : "/";
+    const safeRedirectTo = redirectToRaw.startsWith("/")
+      ? redirectToRaw
+      : defaultDestination;
     return createUserSession(user.id, safeRedirectTo);
   } catch (error) {
     return {
@@ -86,22 +90,26 @@ export default function LoginPage({ loaderData }: Route.ComponentProps) {
     <div className="flex min-h-screen items-center justify-center bg-muted/40 p-4">
       <div className="w-full max-w-md space-y-6">
         <div className="flex flex-col items-center text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
+          <Link
+            to="/"
+            className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm"
+          >
             <Store className="h-6 w-6" />
-          </div>
+          </Link>
           <h1 className="mt-4 text-2xl font-bold tracking-tight">
             {loaderData.businessName}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Sign in to the Commerce Management System
+            Sign in to shop online or manage operations
           </p>
         </div>
 
         <Card>
           <CardHeader>
-            <CardTitle>Administrator & Staff Login</CardTitle>
+            <CardTitle>Sign In</CardTitle>
             <CardDescription>
-              Enter your credentials to access your role-authorized workspace.
+              Customers are directed to the storefront; staff &amp; admins enter
+              the Admin Dashboard.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -172,14 +180,25 @@ export default function LoginPage({ loaderData }: Route.ComponentProps) {
               </Button>
             </Form>
 
-            <div className="mt-5 rounded-lg border bg-muted/40 p-3 text-xs text-muted-foreground">
+            <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground">
+              <Link to="/" className="inline-flex items-center gap-1 hover:text-foreground">
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Back to Storefront
+              </Link>
+              <Link to="/register" className="font-semibold text-primary hover:underline">
+                New Customer? Register
+              </Link>
+            </div>
+
+            <div className="mt-4 rounded-lg border bg-muted/40 p-3 text-xs text-muted-foreground">
               <p className="font-semibold text-foreground">
-                Seeded Demo Accounts (after db:seed):
+                Seeded Demo Accounts:
               </p>
               <ul className="mt-1 space-y-0.5">
                 <li>Admin: admin@commerce.local / Admin@1234</li>
                 <li>Manager: manager@commerce.local / Manager@1234</li>
                 <li>Cashier: cashier@commerce.local / Cashier@1234</li>
+                <li>Customer: customer@commerce.local / Customer@1234</li>
               </ul>
             </div>
           </CardContent>

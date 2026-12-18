@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { loginSchema } from "~/schemas/auth.schema";
+import { loginSchema, registerCustomerSchema } from "~/schemas/auth.schema";
 import { inventoryAdjustmentSchema } from "~/schemas/inventory.schema";
 import { categorySchema, productSchema } from "~/schemas/product.schema";
-import { createSaleSchema } from "~/schemas/sales.schema";
+import { createSaleSchema, customerCheckoutSchema } from "~/schemas/sales.schema";
 import { createUserSchema, updateRolePermissionsSchema } from "~/schemas/user.schema";
 
 describe("Zod v4 Validation Schemas", () => {
-  it("validates login credentials", () => {
+  it("validates login and customer registration credentials", () => {
     expect(
       loginSchema.safeParse({ email: "admin@commerce.local", password: "Secret123" })
         .success
@@ -14,6 +14,32 @@ describe("Zod v4 Validation Schemas", () => {
     expect(
       loginSchema.safeParse({ email: "not-an-email", password: "123" }).success
     ).toBe(false);
+
+    expect(
+      registerCustomerSchema.safeParse({
+        name: "Dawit",
+        email: "dawit@commerce.local",
+        password: "Password@123",
+        confirmPassword: "Password@123",
+      }).success
+    ).toBe(true);
+    expect(
+      registerCustomerSchema.safeParse({
+        name: "Dawit",
+        email: "dawit@commerce.local",
+        password: "Password@123",
+        confirmPassword: "Different@123",
+      }).success
+    ).toBe(false);
+
+    expect(
+      customerCheckoutSchema.safeParse({
+        customerName: "Dawit",
+        shippingAddress: "Bole Sub-City, Addis Ababa",
+        paymentMethod: "CARD",
+        items: [{ productId: 1, quantity: 2 }],
+      }).success
+    ).toBe(true);
   });
 
   it("validates product creation and rejects sellingPrice < purchasePrice", () => {

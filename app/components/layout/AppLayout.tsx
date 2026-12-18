@@ -1,9 +1,10 @@
 import * as React from "react";
-import { Form, NavLink, useNavigation } from "react-router";
+import { Form, Link, NavLink, useNavigation } from "react-router";
 import {
   BarChart3,
   Boxes,
   Building2,
+  ExternalLink,
   LayoutDashboard,
   Loader2,
   LogOut,
@@ -13,13 +14,14 @@ import {
   ShoppingCart,
   Store,
   Sun,
+  UserCheck,
   Users,
   X,
 } from "lucide-react";
-import { cn } from "~/lib/utils";
-import type { AuthenticatedUser, PermissionCode } from "~/types/commerce";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
+import { cn } from "~/lib/utils";
+import type { AuthenticatedUser, PermissionCode } from "~/types/commerce";
 
 interface NavItem {
   to: string;
@@ -29,13 +31,14 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { to: "/", label: "Dashboard", icon: LayoutDashboard, permission: "dashboard:view" },
-  { to: "/products", label: "Products", icon: Package, permission: "products:read" },
-  { to: "/inventory", label: "Inventory", icon: Boxes, permission: "inventory:read" },
-  { to: "/sales", label: "Sales & POS", icon: ShoppingCart, permission: "sales:read" },
-  { to: "/users", label: "Users & Roles", icon: Users, permission: "users:read" },
-  { to: "/reports", label: "Reports", icon: BarChart3, permission: "reports:view" },
-  { to: "/about", label: "About Commerce", icon: Building2 },
+  { to: "/admin", label: "Dashboard", icon: LayoutDashboard, permission: "dashboard:view" },
+  { to: "/admin/products", label: "Products", icon: Package, permission: "products:read" },
+  { to: "/admin/inventory", label: "Inventory", icon: Boxes, permission: "inventory:read" },
+  { to: "/admin/sales", label: "Orders & POS", icon: ShoppingCart, permission: "sales:read" },
+  { to: "/admin/customers", label: "Customers", icon: UserCheck, permission: "users:read" },
+  { to: "/admin/users", label: "Staff & RBAC", icon: Users, permission: "users:read" },
+  { to: "/admin/reports", label: "Reports", icon: BarChart3, permission: "reports:view" },
+  { to: "/admin/about", label: "About Commerce", icon: Building2 },
 ];
 
 interface AppLayoutProps {
@@ -45,8 +48,8 @@ interface AppLayoutProps {
 }
 
 /**
- * Responsive Commerce Management System shell with sidebar navigation,
- * top bar, light/dark mode toggle, loading bar, and role-aware links.
+ * Responsive Admin Dashboard shell (InRetail + Ecomora inspired) with sidebar navigation,
+ * top bar, Storefront switcher, light/dark mode toggle, and role-aware links.
  */
 export function AppLayout({ user, businessName, children }: AppLayoutProps) {
   const [mobileOpen, setMobileOpen] = React.useState(false);
@@ -81,14 +84,14 @@ export function AppLayout({ user, businessName, children }: AppLayoutProps) {
   const sidebarContent = (
     <div className="flex h-full flex-col">
       <div className="flex h-16 items-center gap-2.5 border-b px-5">
-        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-xs">
           <Store className="h-5 w-5" />
         </div>
         <div className="min-w-0">
           <p className="truncate text-sm font-bold tracking-tight">
             {businessName}
           </p>
-          <p className="text-xs text-muted-foreground">Commerce Suite</p>
+          <p className="text-xs text-muted-foreground">Admin Console</p>
         </div>
       </div>
 
@@ -99,7 +102,7 @@ export function AppLayout({ user, businessName, children }: AppLayoutProps) {
             <NavLink
               key={item.to}
               to={item.to}
-              end={item.to === "/"}
+              end={item.to === "/admin"}
               onClick={() => setMobileOpen(false)}
               className={({ isActive }) =>
                 cn(
@@ -117,7 +120,14 @@ export function AppLayout({ user, businessName, children }: AppLayoutProps) {
         })}
       </nav>
 
-      <div className="border-t p-4">
+      <div className="space-y-3 border-t p-4">
+        <Button asChild variant="outline" size="sm" className="w-full">
+          <Link to="/">
+            <ExternalLink className="h-3.5 w-3.5" />
+            View Customer Storefront
+          </Link>
+        </Button>
+
         <div className="rounded-lg bg-muted/60 p-3">
           <p className="truncate text-sm font-semibold">{user.name}</p>
           <p className="truncate text-xs text-muted-foreground">{user.email}</p>
@@ -182,12 +192,19 @@ export function AppLayout({ user, businessName, children }: AppLayoutProps) {
               </div>
             ) : (
               <span className="hidden text-sm font-medium text-muted-foreground sm:inline">
-                Operations & Administration Console
+                Operations &amp; Commerce Administration
               </span>
             )}
           </div>
 
           <div className="flex items-center gap-2">
+            <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex">
+              <Link to="/">
+                <Store className="h-4 w-4 text-primary" />
+                Storefront
+              </Link>
+            </Button>
+
             <Button
               type="button"
               variant="outline"

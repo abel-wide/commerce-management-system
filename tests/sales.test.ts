@@ -7,6 +7,7 @@ import {
 } from "~/services/errors.server";
 import {
   calculateSaleTotals,
+  createCustomerOrder,
   createSale,
   generateReceiptNumber,
   normalizeSaleItems,
@@ -186,7 +187,11 @@ describe("createSale Transactional Business Logic", () => {
                 receiptNumber: "REC-20261206-123456",
                 cashierId: managerUser.id,
                 cashierName: managerUser.name,
+                customerId: null,
                 customerName: "Dawit",
+                orderChannel: "POS",
+                orderStatus: "COMPLETED",
+                shippingAddress: null,
                 subtotal: "100.00",
                 discountPercent: "10.00",
                 discountAmount: "10.00",
@@ -235,5 +240,106 @@ describe("createSale Transactional Business Logic", () => {
     expect(receipt.items).toHaveLength(1);
     expect(updateSetMock).toHaveBeenCalledWith({ quantity: 6 });
     expect(insertedValues.length).toBe(3); // sale + saleItem + inventoryMovement
+  });
+
+  it("places an online customer order transactionally and decrements stock", async () => {
+    const customerUser: AuthenticatedUser = {
+      id: 9,
+      name: "Abebe",
+      email: "abebe@commerce.local",
+      isActive: true,
+      roles: ["CUSTOMER"],
+      permissions: [],
+    };
+    const insertedValues: unknown[] = [];
+    const insertMock = vi.fn().mockImplementation(() => ({
+      values: vi.fn().mockImplementation(async (val: unknown) => {
+        insertedValues.push(val);
+        return [{ insertId: 77 }];
+      }),
+    }));
+    const updateWhereMock = vi.fn().mockResolvedValue(undefined);
+    const updateSetMock = vi.fn().mockReturnValue({ where: updateWhereMock });
+    const updateMock = vi.fn().mockReturnValue({ set: updateSetMock });
+
+    const mockTx = {
+      query: {
+        products: {
+          findFirst: vi.fn().mockResolvedValue({
+            id: 3,
+            name: "Air Max 2090 Runner",
+            sellingPrice: "129.99",
+            quantity: 10,
+            isActive: true,
+          }),
+        },
+      },
+      insert: insertMock,
+      update: updateMock,
+    };
+
+    const now = new Date("2026-12-06T14:00:00Z");
+    const selectMock = vi.fn().mockImplementation(() => ({
+      from: vi.fn().mockImplementation(() => ({
+        innerJoin: vi.fn().mockImplementation(() => ({
+          where: vi.fn().mockImplementation(() => ({
+            limit: vi.fn().mockResolvedValue([
+              {
+                id: 77,
+                receiptNumber: "REC-20261206-654321",
+                cashierId: customerUser.id,
+                cashierName: customerUser.name,
+                customerId: customerUser.id,
+                customerName: "Abebe",
+                orderChannel: "ONLINE",
+                orderStatus: "PROCESSING",
+                shippingAddress: "Bole, Addis Ababa",
+                subtotal: "259.98",
+                discountPercent: "0.00",
+                discountAmount: "0.00",
+                totalAmount: "259.98",
+                paymentMethod: "CARD",
+                notes: null,
+                createdAt: now,
+              },
+            ]),
+          })),
+        })),
+        where: vi.fn().mockResolvedValue([
+          {
+            id: 1,
+            saleId: 77,
+            productId: 3,
+            productNameSnapshot: "Air Max 2090 Runner",
+            quantity: 2,
+            unitPrice: "129.99",
+            lineTotal: "259.98",
+          },
+        ]),
+      })),
+    }));
+
+    const mockDb = {
+      transaction: vi.fn(async (cb: (tx: typeof mockTx) => Promise<unknown>) =>
+        cb(mockTx)
+      ),
+      select: selectMock,
+    } as unknown as AppDatabase;
+
+    const order = await createCustomerOrder(
+      {
+        customerName: "Abebe",
+        shippingAddress: "Bole, Addis Ababa",
+        paymentMethod: "CARD",
+        items: [{ productId: 3, quantity: 2 }],
+      },
+      customerUser,
+      mockDb
+    );
+
+    expect(order.orderChannel).toBe("ONLINE");
+    expect(order.totalAmount).toBe(259.98);
+    expect(updateSetMock).toHaveBeenCalledWith({ quantity: 8 });
+    expect(insertedValues.length).toBe(3);
   });
 });

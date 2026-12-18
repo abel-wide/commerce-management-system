@@ -8,6 +8,8 @@ import {
   products,
   rolePermissions,
   roles,
+  saleItems,
+  sales,
   userRoles,
   users,
 } from "./schema";
@@ -83,10 +85,15 @@ const ROLE_DEFINITIONS: Array<{
       "inventory:adjust",
     ],
   },
+  {
+    name: "CUSTOMER",
+    description: "Storefront shopper with access to cart, checkout, and order history",
+    permissions: [],
+  },
 ];
 
 /**
- * Seeds permissions, roles, initial users, categories, and starter products idempotently.
+ * Seeds permissions, roles, starter staff & customer users, categories, products, and sample orders idempotently.
  */
 export async function seedDatabase(database?: AppDatabase): Promise<void> {
   const db = database ?? getDb();
@@ -141,7 +148,7 @@ export async function seedDatabase(database?: AppDatabase): Promise<void> {
     }
   }
 
-  // 3. Seed Starter Users
+  // 3. Seed Starter Users (Staff + Sample Customer)
   const starterUsers = [
     {
       name: "System Administrator",
@@ -161,9 +168,16 @@ export async function seedDatabase(database?: AppDatabase): Promise<void> {
       password: "Cashier@1234",
       roleName: "CASHIER",
     },
+    {
+      name: "Dawit Bekele",
+      email: "customer@commerce.local",
+      password: "Customer@1234",
+      roleName: "CUSTOMER",
+    },
   ];
 
   let adminUserId = 1;
+  let customerUserId = 4;
   for (const userDef of starterUsers) {
     let existingUser = await db.query.users.findFirst({
       where: eq(users.email, userDef.email),
@@ -181,9 +195,9 @@ export async function seedDatabase(database?: AppDatabase): Promise<void> {
       });
     }
     if (existingUser) {
-      if (userDef.roleName === "ADMIN") {
-        adminUserId = existingUser.id;
-      }
+      if (userDef.roleName === "ADMIN") adminUserId = existingUser.id;
+      if (userDef.roleName === "CUSTOMER") customerUserId = existingUser.id;
+
       const roleId = roleIdByName.get(userDef.roleName);
       if (roleId) {
         const userRoleLinks = await db
@@ -203,10 +217,10 @@ export async function seedDatabase(database?: AppDatabase): Promise<void> {
 
   // 4. Seed Categories
   const starterCategories = [
-    { name: "Electronics", description: "Computers, peripherals, and smart devices" },
-    { name: "Office Supplies", description: "Stationery, ergonomic furniture, and printing" },
-    { name: "Accessories", description: "Cables, adapters, cases, and storage media" },
-    { name: "Beverages & Pantry", description: "Office refreshments and breakroom items" },
+    { name: "Electronics", description: "Audio, smartwatches, tablets, and laptops" },
+    { name: "Footwear & Fashion", description: "Sneakers, outerwear, and everyday bags" },
+    { name: "Accessories", description: "Keyboards, docks, lamps, and tech essentials" },
+    { name: "Office & Home", description: "Ergonomic chairs, home speakers, and workspace gear" },
   ];
 
   const categoryIdByName = new Map<string, number>();
@@ -225,78 +239,130 @@ export async function seedDatabase(database?: AppDatabase): Promise<void> {
     }
   }
 
-  // 5. Seed Starter Products
+  // 5. Seed Starter Products with rich example photography
   const starterProducts = [
     {
+      sku: "FTW-1001",
+      name: "Air Max 2090 Runner",
+      description:
+        "Lightweight breathable mesh sneaker with responsive air cushioning for everyday movement and training.",
+      categoryName: "Footwear & Fashion",
+      purchasePrice: "78.00",
+      sellingPrice: "129.99",
+      quantity: 22,
+      lowStockThreshold: 6,
+      imageUrl:
+        "https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=800&q=80",
+    },
+    {
       sku: "ELC-1001",
-      name: "ProBook 14 Laptop",
-      description: "14-inch business ultrabook with 16GB RAM and 512GB NVMe SSD",
+      name: "Studio Wireless Headphones",
+      description:
+        "Active noise-canceling over-ear headphones with 40-hour battery life and spatial audio clarity.",
       categoryName: "Electronics",
-      purchasePrice: "680.00",
-      sellingPrice: "899.00",
-      quantity: 18,
-      lowStockThreshold: 5,
-      imageUrl: "https://images.unsplash.com/photo-1496181133206-80ce9b88a853?w=400&q=80",
+      purchasePrice: "115.00",
+      sellingPrice: "199.99",
+      quantity: 14,
+      lowStockThreshold: 8,
+      imageUrl:
+        "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&q=80",
     },
     {
       sku: "ELC-1002",
-      name: "UltraSharp 27 Monitor",
-      description: "27-inch QHD IPS display with USB-C hub",
+      name: "Series S Smart Watch",
+      description:
+        "AMOLED fitness and health companion with heart-rate tracking, GPS, and 7-day battery endurance.",
       categoryName: "Electronics",
-      purchasePrice: "240.00",
-      sellingPrice: "349.00",
-      quantity: 7,
-      lowStockThreshold: 8,
-      imageUrl: "https://images.unsplash.com/photo-1527443224154-c4a3942d3acf?w=400&q=80",
+      purchasePrice: "185.00",
+      sellingPrice: "299.99",
+      quantity: 9,
+      lowStockThreshold: 10,
+      imageUrl:
+        "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&q=80",
+    },
+    {
+      sku: "FTW-1002",
+      name: "Heritage Leather Backpack",
+      description:
+        "Hand-crafted commuter backpack with padded 16-inch laptop sleeve and weather-resistant canvas.",
+      categoryName: "Footwear & Fashion",
+      purchasePrice: "82.00",
+      sellingPrice: "149.99",
+      quantity: 16,
+      lowStockThreshold: 5,
+      imageUrl:
+        "https://images.unsplash.com/photo-1553062407-98eeb64c6a62?w=800&q=80",
+    },
+    {
+      sku: "ELC-1003",
+      name: "ProBook 14 Ultrabook",
+      description:
+        "14-inch aluminum business laptop powered by 16GB RAM and 512GB NVMe SSD storage.",
+      categoryName: "Electronics",
+      purchasePrice: "680.00",
+      sellingPrice: "899.00",
+      quantity: 11,
+      lowStockThreshold: 5,
+      imageUrl:
+        "https://images.unsplash.com/photo-1496181133206-80ce9b88a853?w=800&q=80",
     },
     {
       sku: "ACC-2001",
       name: "Mechanical Wireless Keyboard",
-      description: "Hot-swappable tactile switches with dual Bluetooth and 2.4GHz wireless",
+      description:
+        "Hot-swappable tactile mechanical keyboard with dual Bluetooth 5.1 and low-latency 2.4GHz wireless.",
       categoryName: "Accessories",
       purchasePrice: "42.00",
       sellingPrice: "79.00",
       quantity: 34,
       lowStockThreshold: 10,
-      imageUrl: "https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=400&q=80",
+      imageUrl:
+        "https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=800&q=80",
     },
     {
       sku: "ACC-2002",
-      name: "USB-C Multiport Dock",
-      description: "8-in-1 aluminum docking station with 100W PD and 4K HDMI",
+      name: "Portable Bluetooth Speaker",
+      description:
+        "IP67 waterproof portable stereo speaker with deep bass drivers for indoor and outdoor gatherings.",
       categoryName: "Accessories",
-      purchasePrice: "26.00",
-      sellingPrice: "54.00",
-      quantity: 4,
+      purchasePrice: "48.00",
+      sellingPrice: "89.99",
+      quantity: 5,
       lowStockThreshold: 10,
-      imageUrl: "https://images.unsplash.com/photo-1625842268584-8f3296236761?w=400&q=80",
+      imageUrl:
+        "https://images.unsplash.com/photo-1608043152269-423dbba4e7e1?w=800&q=80",
     },
     {
       sku: "OFF-3001",
+      name: "Minimalist Studio Desk Lamp",
+      description:
+        "Matte aluminum architect desk lamp with stepless dimming and eye-care warm/cool lighting.",
+      categoryName: "Office & Home",
+      purchasePrice: "35.00",
+      sellingPrice: "64.00",
+      quantity: 19,
+      lowStockThreshold: 6,
+      imageUrl:
+        "https://images.unsplash.com/photo-1507473885765-e6ed057f782c?w=800&q=80",
+    },
+    {
+      sku: "OFF-3002",
       name: "Ergonomic Mesh Office Chair",
-      description: "Adjustable lumbar support with breathable mesh backrest",
-      categoryName: "Office Supplies",
+      description:
+        "Breathable lumbar-support workstation chair with 4D armrests and smooth tilt lock.",
+      categoryName: "Office & Home",
       purchasePrice: "135.00",
       sellingPrice: "229.00",
       quantity: 12,
       lowStockThreshold: 5,
-      imageUrl: "https://images.unsplash.com/photo-1580480055273-228ff5388ef8?w=400&q=80",
-    },
-    {
-      sku: "OFF-3002",
-      name: "A4 Premium Copy Paper (Case)",
-      description: "5 reams of 80gsm high-bright printer paper",
-      categoryName: "Office Supplies",
-      purchasePrice: "18.00",
-      sellingPrice: "32.00",
-      quantity: 45,
-      lowStockThreshold: 15,
-      imageUrl: "https://images.unsplash.com/photo-1568667256549-094345857637?w=400&q=80",
+      imageUrl:
+        "https://images.unsplash.com/photo-1580480055273-228ff5388ef8?w=800&q=80",
     },
   ];
 
+  const seededProducts: Array<{ id: number; name: string; sellingPrice: number; quantity: number }> = [];
   for (const prod of starterProducts) {
-    const existingProd = await db.query.products.findFirst({
+    let existingProd = await db.query.products.findFirst({
       where: eq(products.sku, prod.sku),
     });
     const categoryId = categoryIdByName.get(prod.categoryName);
@@ -314,12 +380,12 @@ export async function seedDatabase(database?: AppDatabase): Promise<void> {
         isActive: true,
       });
 
-      const created = await db.query.products.findFirst({
+      existingProd = await db.query.products.findFirst({
         where: eq(products.sku, prod.sku),
       });
-      if (created) {
+      if (existingProd) {
         await db.insert(inventoryMovements).values({
-          productId: created.id,
+          productId: existingProd.id,
           userId: adminUserId,
           movementType: "IN",
           quantityChange: prod.quantity,
@@ -328,6 +394,77 @@ export async function seedDatabase(database?: AppDatabase): Promise<void> {
           reason: "Initial catalog seed stock",
         });
       }
+    }
+    if (existingProd) {
+      seededProducts.push({
+        id: existingProd.id,
+        name: existingProd.name,
+        sellingPrice: Number(existingProd.sellingPrice),
+        quantity: existingProd.quantity,
+      });
+    }
+  }
+
+  // 6. Seed Sample Transactions (so Admin Dashboard charts & Recent Orders look vibrant immediately)
+  const existingSales = await db.select().from(sales).limit(1);
+  if (existingSales.length === 0 && seededProducts.length >= 2) {
+    const first = seededProducts[0]!;
+    const second = seededProducts[1]!;
+
+    const sampleOrders = [
+      {
+        receiptNumber: "REC-20261205-100101",
+        cashierId: adminUserId,
+        customerId: customerUserId,
+        customerName: "Dawit Bekele",
+        orderChannel: "ONLINE" as const,
+        orderStatus: "COMPLETED" as const,
+        shippingAddress: "Bole Medhanialem, Addis Ababa",
+        paymentMethod: "CARD" as const,
+        product: first,
+        qty: 2,
+      },
+      {
+        receiptNumber: "REC-20261206-100102",
+        cashierId: adminUserId,
+        customerId: null,
+        customerName: "Walk-in Customer",
+        orderChannel: "POS" as const,
+        orderStatus: "COMPLETED" as const,
+        shippingAddress: null,
+        paymentMethod: "CASH" as const,
+        product: second,
+        qty: 1,
+      },
+    ];
+
+    for (const order of sampleOrders) {
+      const subtotal = Math.round(order.product.sellingPrice * order.qty * 100) / 100;
+      const [saleRes] = await db.insert(sales).values({
+        receiptNumber: order.receiptNumber,
+        cashierId: order.cashierId,
+        customerId: order.customerId,
+        customerName: order.customerName,
+        orderChannel: order.orderChannel,
+        orderStatus: order.orderStatus,
+        shippingAddress: order.shippingAddress,
+        subtotal: subtotal.toFixed(2),
+        discountPercent: "0.00",
+        discountAmount: "0.00",
+        totalAmount: subtotal.toFixed(2),
+        paymentMethod: order.paymentMethod,
+        notes: "Seeded sample order",
+      });
+
+      const saleId = Number(saleRes.insertId);
+      await db.insert(saleItems).values({
+        saleId,
+        productId: order.product.id,
+        productNameSnapshot: order.product.name,
+        quantity: order.qty,
+        unitPrice: order.product.sellingPrice.toFixed(2),
+        lineTotal: subtotal.toFixed(2),
+      });
     }
   }
 }

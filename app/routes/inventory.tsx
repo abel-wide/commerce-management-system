@@ -33,7 +33,7 @@ import {
 import { useToast } from "~/components/ui/toast";
 import { formatCurrency, formatDateTime } from "~/lib/utils";
 import { inventoryAdjustmentSchema } from "~/schemas/inventory.schema";
-import { requireAuthenticatedUser } from "~/services/auth.server";
+import { requireStaffUser } from "~/services/auth.server";
 import { getBusinessProfile } from "~/services/commerce.server";
 import { toSafeErrorMessage } from "~/services/errors.server";
 import {
@@ -47,7 +47,7 @@ import { requirePermission } from "~/services/rbac.server";
 import type { ProductDTO } from "~/types/commerce";
 
 export async function loader({ request }: Route.LoaderArgs) {
-  const user = await requireAuthenticatedUser(request);
+  const user = await requireStaffUser(request);
   requirePermission(user, "inventory:read");
   const business = getBusinessProfile();
 
@@ -67,7 +67,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 }
 
 export async function action({ request }: Route.ActionArgs) {
-  const user = await requireAuthenticatedUser(request);
+  const user = await requireStaffUser(request);
   requirePermission(user, "inventory:adjust");
 
   const formData = await request.formData();

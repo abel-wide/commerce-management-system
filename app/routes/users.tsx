@@ -49,7 +49,7 @@ import {
   updateRolePermissionsSchema,
   updateUserSchema,
 } from "~/schemas/user.schema";
-import { requireAuthenticatedUser } from "~/services/auth.server";
+import { requireStaffUser } from "~/services/auth.server";
 import { getBusinessProfile } from "~/services/commerce.server";
 import { toSafeErrorMessage } from "~/services/errors.server";
 import { hasPermission } from "~/lib/permissions";
@@ -66,7 +66,7 @@ import {
 import type { UserDTO } from "~/types/commerce";
 
 export async function loader({ request }: Route.LoaderArgs) {
-  const user = await requireAuthenticatedUser(request);
+  const user = await requireStaffUser(request);
   requirePermission(user, "users:read");
   const business = getBusinessProfile();
 
@@ -86,7 +86,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 }
 
 export async function action({ request }: Route.ActionArgs) {
-  const user = await requireAuthenticatedUser(request);
+  const user = await requireStaffUser(request);
   const formData = await request.formData();
   const intent = String(formData.get("intent") ?? "");
 

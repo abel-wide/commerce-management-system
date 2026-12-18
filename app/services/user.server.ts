@@ -1,6 +1,14 @@
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { getDb, type AppDatabase } from "~/db/index.server";
-import { permissions, rolePermissions, roles, userRoles, users } from "~/db/schema";
+import {
+  permissions,
+  rolePermissions,
+  roles,
+  sales,
+  userRoles,
+  users,
+} from "~/db/schema";
+import { toMoneyNumber } from "~/lib/utils";
 import type {
   CreateUserInput,
   UpdateRolePermissionsInput,
@@ -8,6 +16,7 @@ import type {
 } from "~/schemas/user.schema";
 import {
   PERMISSION_CODES,
+  type CustomerSummaryDTO,
   type PermissionCode,
   type PermissionDTO,
   type RoleSummaryDTO,
@@ -106,6 +115,50 @@ export async function listUsers(database?: AppDatabase): Promise<UserDTO[]> {
     isActive: user.isActive,
     roles: rolesByUser.get(user.id) ?? [],
     createdAt: user.createdAt.toISOString(),
+  }));
+}
+
+/**
+ * Lists registered storefront customers along with order count and total spend.
+ */
+export async function listCustomers(
+  database?: AppDatabase
+): Promise<CustomerSummaryDTO[]> {
+  const db = database ?? getDb();
+  const customerRole = await db.query.roles.findFirst({
+    where: eq(roles.name, "CUSTOMER"),
+  });
+  if (!customerRole) {
+    return [];
+  }
+
+  const rows = await db
+    .select({
+      id: users.id,
+      name: users.name,
+      email: users.email,
+      isActive: users.isActive,
+      createdAt: users.createdAt,
+      ordersCount: sql<number>`COUNT(${sales.id})`,
+      totalSpent: sql<number>`COALESCE(SUM(${sales.totalAmount}), 0)`,
+      lastOrderAt: sql<Date | null>`MAX(${sales.createdAt})`,
+    })
+    .from(users)
+    .innerJoin(userRoles, eq(users.id, userRoles.userId))
+    .leftJoin(sales, eq(users.id, sales.customerId))
+    .where(eq(userRoles.roleId, customerRole.id))
+    .groupBy(users.id)
+    .orderBy(desc(users.createdAt));
+
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    isActive: row.isActive,
+    ordersCount: Number(row.ordersCount ?? 0),
+    totalSpent: toMoneyNumber(row.totalSpent),
+    lastOrderAt: row.lastOrderAt ? new Date(row.lastOrderAt).toISOString() : null,
+    createdAt: row.createdAt.toISOString(),
   }));
 }
 

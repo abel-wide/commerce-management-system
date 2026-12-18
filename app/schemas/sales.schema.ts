@@ -37,5 +37,31 @@ export const createSaleSchema = z.object({
     .min(1, "At least one product must be added to the sale"),
 });
 
+export const customerCheckoutSchema = z.object({
+  customerName: z
+    .string()
+    .trim()
+    .min(2, "Recipient name is required")
+    .max(120, "Name cannot exceed 120 characters"),
+  shippingAddress: z
+    .string()
+    .trim()
+    .min(5, "Delivery address must be at least 5 characters")
+    .max(255, "Delivery address cannot exceed 255 characters"),
+  paymentMethod: z.enum(["CARD", "TRANSFER", "MOBILE", "CASH"], {
+    message: "Please select a valid payment method",
+  }),
+  notes: z
+    .string()
+    .trim()
+    .max(255, "Notes cannot exceed 255 characters")
+    .optional()
+    .or(z.literal("")),
+  items: z
+    .array(saleItemInputSchema)
+    .min(1, "Your shopping cart is empty"),
+});
+
 export type SaleItemInput = z.infer<typeof saleItemInputSchema>;
 export type CreateSaleInput = z.infer<typeof createSaleSchema>;
+export type CustomerCheckoutInput = z.infer<typeof customerCheckoutSchema>;

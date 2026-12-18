@@ -19,14 +19,14 @@ import {
 } from "~/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { formatCurrency } from "~/lib/utils";
-import { requireAuthenticatedUser } from "~/services/auth.server";
+import { requireStaffUser } from "~/services/auth.server";
 import { getBusinessProfile } from "~/services/commerce.server";
 import { requirePermission } from "~/services/rbac.server";
 import { getReportsBundle } from "~/services/report.server";
 import type { SalesPeriodRow } from "~/types/commerce";
 
 export async function loader({ request }: Route.LoaderArgs) {
-  const user = await requireAuthenticatedUser(request);
+  const user = await requireStaffUser(request);
   requirePermission(user, "reports:view");
   const business = getBusinessProfile();
   const reports = await getReportsBundle();

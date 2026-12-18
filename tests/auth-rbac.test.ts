@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isStaffUser } from "~/lib/permissions";
 import { hashPassword, verifyPassword } from "~/services/auth.server";
 import { AuthorizationError } from "~/services/errors.server";
 import {
@@ -110,5 +111,19 @@ describe("RBAC Permission Enforcement", () => {
       expect(thrown).toBeInstanceOf(Response);
       expect((thrown as Response).status).toBe(403);
     }
+  });
+
+  it("distinguishes staff users from storefront customers", () => {
+    const customerUser: AuthenticatedUser = {
+      id: 10,
+      name: "Shopper",
+      email: "shopper@commerce.local",
+      isActive: true,
+      roles: ["CUSTOMER"],
+      permissions: [],
+    };
+    expect(isStaffUser(customerUser)).toBe(false);
+    expect(isStaffUser(cashierUser)).toBe(true);
+    expect(isStaffUser(adminUser)).toBe(true);
   });
 });

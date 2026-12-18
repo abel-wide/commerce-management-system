@@ -51,7 +51,7 @@ import { Textarea } from "~/components/ui/textarea";
 import { useToast } from "~/components/ui/toast";
 import { formatCurrency, formatDateTime } from "~/lib/utils";
 import { categorySchema, productSchema } from "~/schemas/product.schema";
-import { requireAuthenticatedUser } from "~/services/auth.server";
+import { requireStaffUser } from "~/services/auth.server";
 import { getBusinessProfile } from "~/services/commerce.server";
 import { toSafeErrorMessage } from "~/services/errors.server";
 import {
@@ -67,7 +67,7 @@ import { requirePermission } from "~/services/rbac.server";
 import type { ProductDTO } from "~/types/commerce";
 
 export async function loader({ request }: Route.LoaderArgs) {
-  const user = await requireAuthenticatedUser(request);
+  const user = await requireStaffUser(request);
   requirePermission(user, "products:read");
   const business = getBusinessProfile();
 
@@ -98,7 +98,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 }
 
 export async function action({ request }: Route.ActionArgs) {
-  const user = await requireAuthenticatedUser(request);
+  const user = await requireStaffUser(request);
   const formData = await request.formData();
   const intent = String(formData.get("intent") ?? "");
 
